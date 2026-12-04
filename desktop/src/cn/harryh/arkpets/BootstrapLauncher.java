@@ -119,6 +119,10 @@ public class BootstrapLauncher {
         };
         // Disable libdecor to avoid glfw and javafx problem on linux.
         if(isLinux) GLFW.glfwInitHint(GLFW.GLFW_WAYLAND_LIBDECOR, GLFW.GLFW_WAYLAND_DISABLE_LIBDECOR);
+        // Prevent GLFW from changing the process CWD to the app bundle's Contents/Resources
+        // dir on the first glfwInit (e.g., the screen probing by Monitor), which would
+        // silently break all relative-path IO including the config, models, temp and logs.
+        if(isMac) GLFW.glfwInitHint(GLFW.GLFW_COCOA_CHDIR_RESOURCES, GLFW.GLFW_FALSE);
         // Allow disabling TLS certificate verification only through an explicit JVM option.
         if (Boolean.getBoolean("arkpets.trustAllSsl")) {
             Connections.enableTrustAllUnsafe();
@@ -212,6 +216,10 @@ public class BootstrapLauncher {
                 SwingUtilities.invokeAndWait(Toolkit::getDefaultToolkit);
                 Configuration.GLFW_CHECK_THREAD0.set(false);
                 if (!useCustomGLFW) Configuration.GLFW_LIBRARY_NAME.set("glfw_async");
+            // Prevent GLFW from changing the process CWD to the app bundle's Contents/Resources
+            // dir on glfwInit, which would silently break all relative-path IO including
+            // the config, models, temp and logs. Since 3.14.
+            GLFW.glfwInitHint(GLFW.GLFW_COCOA_CHDIR_RESOURCES, GLFW.GLFW_FALSE);
             }
             // Handle GLFW error
             GLFW.glfwSetErrorCallback(new GLFWErrorCallback() {
