@@ -90,6 +90,7 @@ Launcher UI displays garbled text or broken fonts?
 > 4. Save the file and relaunch the application.
 > 
 > macOS (DMG builds): open `ArkPets.app/Contents/launch.toml` in a text editor, add `"-Darkpets.useSystemFont=true"` to the `jvm_args` array under `[runtime]`, then save and relaunch.
+> Windows (installer builds): open `launch.toml` in the installation directory with a text editor, add `"-Darkpets.useSystemFont=true"` to the `jvm_args` array under `[runtime]`, then save and relaunch.
 
 ### 7.
 How to collect application log files?
@@ -108,4 +109,5 @@ How to collect application log files?
 > 4. Save the file and restart ArkPets.
 > 
 > macOS (DMG builds): open `ArkPets.app/Contents/launch.toml` in a text editor, add `"-Darkpets.trustAllSsl=true"` to the `jvm_args` array under `[runtime]`, then save and restart.
+> Windows (installer builds): open `launch.toml` in the installation directory with a text editor, add `"-Darkpets.trustAllSsl=true"` to the `jvm_args` array under `[runtime]`, then save and restart.
 > **Warning:** This disables all HTTPS certificate verification and exposes you to man-in-the-middle attacks. Remove the line once the issue is resolved.

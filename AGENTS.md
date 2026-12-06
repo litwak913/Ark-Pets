@@ -88,12 +88,13 @@ with `--direct-start` it boots the libGDX pet app (`ArkPets`) directly.
 The JavaFX launcher starts pets either embedded
 or as separate processes via the socket-based IPC in `core/.../concurrent`
 (spawned with `ProcessPool.submit(BootstrapLauncher.class, ...)`).
-On macOS, `ProcessPool` prefers the native bootstrapper injected into the app bundle
-(`Contents/MacOS/ArkPets`, configured by `Contents/launch.toml`) over `java.home/bin/java`,
-so the pet runs in a single native process; `BootstrapperResolver` validates the bundle
-(`launch.toml`, `app/desktop-<ver>.jar`, executable bit, version match) and falls back to
+On macOS and Windows, `ProcessPool` prefers the native bootstrapper injected into the bundled
+distributions (`Contents/MacOS/ArkPets` configured by `Contents/launch.toml` on macOS, `ArkPets.exe`
+configured by `launch.toml` in the install dir on Windows) over `java.home/bin/java`,
+so the pet runs in a single native process; `BootstrapperResolver` validates the app dir
+(`launch.toml`, `app/desktop-<ver>.jar`, the bootstrapper executable, version match) and falls back to
 the java command with a debug log whenever the bootstrapper cannot be resolved
-(e.g. `gradlew desktop:run`, the jar distribution, or extra JVM options).
+(e.g. `gradlew desktop:run`, the jar and zip distributions, or extra JVM options).
 The spawned bootstrapper gets `ARKPETS_BOOTSTRAPPER_CHILD=1`, which tells it to report
 startup failures to stderr instead of showing a native error dialog; note that the
 `arkpets.args` of `launch.toml` are appended to every instance as well.
@@ -112,22 +113,26 @@ gradlew desktop:debug
 # This is the fastest way to verify changes
 gradlew desktop:classes
 # Distribution artifacts: jar, zip, plus the installer matching the current OS
-# - exe on Windows (requires Inno Setup on PATH)
+# - exe on Windows (requires Inno Setup on PATH, plus -Papbs2Bin pointing to the apbs2 release binary)
 # - dmg on macOS (requires create-dmg, plus -Papbs2Bin pointing to the apbs2 release binary)
 # - AppImage on Linux (requires linuxdeploy + appimagetool)
 # Output goes into desktop/build/dist/
 gradlew desktop:distAll
 ```
 
-The macOS DMG replaces the jpackage launcher with the Rust bootstrapper (`apbs2`) from Ark-Pets-Integration:
-pass `-Papbs2Bin=/abs/path/to/apbs2` (or set `APBS2_BIN`) to `desktop:distDmg` / `desktop:distAll`.
+The macOS DMG and the Windows installer replace the jpackage launcher with the Rust bootstrapper (`apbs2`) from Ark-Pets-Integration:
+pass `-Papbs2Bin=/abs/path/to/apbs2` (or set `APBS2_BIN`) to `desktop:distDmg` / `desktop:distExe` / `desktop:distAll`.
 The binary must be a release build (`cargo build --release` in `~/Ark-Pets-Integration/bootstrapper`);
-a debug build hardcodes `/Applications/ArkPets.app` as its app dir.
-The injection happens on a staged copy in `desktop/build/dmg`, so the `distZip` artifact keeps the jpackage launcher.
+debug builds use a fixed local app dir instead of the executable's.
+The injection happens on a staged copy (`desktop/build/dmg` on macOS, `desktop/build/exe` on Windows), so the `distZip` artifact keeps the jpackage launcher.
+On Windows the bootstrapper is named `ArkPets.exe` like the jpackage launcher, and `launch.toml` keeps `use_user_data = false`, since the auto-startup shortcut and the auto update locate the launcher and the uninstaller by relative paths from the install dir.
 
 The build CI is available at `.github/workflows/build.yml`:
 a matrix of Windows, macOS, and Ubuntu runners each builds the platform artifacts
 (Gradle 8.14.3, Liberica JDK 17, `SENTRY_DSN` injected as a Gradle property).
+The Windows and macOS jobs download `apbs2` from the GitHub Release of Ark-Pets-Integration
+(published by that repo's "Bootstrapper" workflow), pinned via the `bootstrapper-tag` dispatch input,
+and pass it via `apbs2Bin`.
 To cross-build for another OS, set `forceJavaFXPlatform` / `forceLWJGLPlatform` in `gradle.properties`.
 
 ## Conventions

@@ -7,6 +7,12 @@
 #define MyAppVersion "3.14.0"
 #define MyAppPublisher "Harry Huang"
 #define MyAppURL "https://arkpets.harryh.cn/"
+; The dir holding the app-image to pack, i.e. "ArkPets\" and "LICENSE".
+; Overridden with /DJpackageSourceDir=... by the Gradle task distExe, which packs the staged
+; copy whose launcher has been replaced with the bootstrapper.
+#ifndef JpackageSourceDir
+#define JpackageSourceDir "..\..\desktop\build\jpackage"
+#endif
 
 [Setup]
 ; WARN: The value of AppId uniquely identifies this app. Do not use the same AppId value in installers for other apps.
@@ -101,8 +107,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Name: envPath; Description: "Add to PATH variable"
 
 [Files]
-Source: "..\..\desktop\build\jpackage\{#MyAppName}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\desktop\build\jpackage\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#JpackageSourceDir}\{#MyAppName}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#JpackageSourceDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files
 
 [Icons]

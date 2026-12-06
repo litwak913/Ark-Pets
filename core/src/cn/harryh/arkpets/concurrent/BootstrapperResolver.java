@@ -17,11 +17,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 
-/** Resolves the native bootstrapper (apbs2) that starts the ArkPets instances on macOS.
+/** Resolves the native bootstrapper (apbs2) that starts the ArkPets instances on macOS and Windows.
  * <p>
- * The bootstrapper is injected into the macOS app bundle as {@code Contents/MacOS/ArkPets} by the
- * Gradle task {@code injectBootstrapper}, which also renders {@code Contents/launch.toml}. It reads
- * that config to build the classpath and creates the JVM in-process, so it takes neither a classpath
+ * The bootstrapper is injected by the Gradle task {@code injectBootstrapper}, into the macOS app
+ * bundle as {@code Contents/MacOS/ArkPets} and into the app-image packed by the Windows installer
+ * as {@code ArkPets.exe}. The task also renders the {@code launch.toml} of the app dir, which is
+ * {@code <bundle>/Contents} on macOS and the install dir on Windows. The bootstrapper reads that
+ * config to build the classpath and creates the JVM in-process, so it takes neither a classpath
  * nor a main class from the command line, and it appends the process arguments to the configured
  * ones before calling the main class.
  *
@@ -35,7 +37,11 @@ public final class BootstrapperResolver {
     private static final String launchConfigName = "launch.toml";
     private static final String libsDirName = "app";
     private static final String macOSDirName = "MacOS";
-    private static final String bootstrapperName = "ArkPets";
+    private static final String macBootstrapperName = "ArkPets";
+    private static final String windowsBootstrapperName = "ArkPets.exe";
+    /** The max number of levels searched upwards for the app dir, which is 3 on macOS:
+     * {@code <app dir>/runtime/Contents/Home}. */
+    private static final int maxAppDirDepth = 3;
     private static final Pattern versionPattern = Pattern.compile("^\\s*ver\\s*=\\s*\"([^\"]*)\"", Pattern.MULTILINE);
 
     private BootstrapperResolver() {
@@ -48,7 +54,7 @@ public final class BootstrapperResolver {
      * @return The command, or an empty {@link Optional} if the bootstrapper is unavailable.
      */
     public static Optional<List<String>> resolveCommand(Class<?> clazz, List<String> jvmArgs, List<String> args) {
-        if (!Const.isMac)
+        if (!Const.isMac && !Const.isWindows)
             return Optional.empty();
         if (clazz == null || !mainClassName.equals(clazz.getName())) {
             Logger.debug("Launcher", "The bootstrapper is not used, since the main class is not " + mainClassName);
@@ -61,10 +67,10 @@ public final class BootstrapperResolver {
         Optional<String> selfCommand = ProcessHandle.current().info().command();
         Optional<File> appDir = resolveAppDir(selfCommand, System.getProperty("java.home"));
         if (appDir.isEmpty()) {
-            Logger.debug("Launcher", "The bootstrapper is not used, since the app dir of the bundle cannot be resolved");
+            Logger.debug("Launcher", "The bootstrapper is not used, since the app dir cannot be resolved");
             return Optional.empty();
         }
-        File bootstrapper = resolveBootstrapper(appDir.get(), selfCommand);
+        File bootstrapper = resolveBootstrapper(appDir.get());
         if (!validate(appDir.get(), bootstrapper, Const.appVersion.toString()))
             return Optional.empty();
         List<String> command = new ArrayList<>();
@@ -74,53 +80,56 @@ public final class BootstrapperResolver {
         return Optional.of(command);
     }
 
-    /** Resolves the app dir of the bundle, which is the dir containing {@code launch.toml}.
+    /** Resolves the app dir, which is the dir containing {@code launch.toml}.
      * <p>
      * The executable of the current process is preferred, since the launcher itself is started by the
      * bootstrapper in a bundled distribution. Otherwise, the app dir is derived from the home of the
-     * JVM, which is {@code <app dir>/runtime/Contents/Home} when the bundled JVM is in use.
+     * bundled JVM, which is {@code <app dir>/runtime} on Windows and {@code <app dir>/runtime/Contents/Home}
+     * on macOS.
      * @param selfCommand The executable of the current process, if available.
      * @param javaHome The value of the system property {@code java.home}.
      * @return The app dir, or an empty {@link Optional} if it cannot be resolved.
      */
     static Optional<File> resolveAppDir(Optional<String> selfCommand, String javaHome) {
         if (selfCommand != null && selfCommand.isPresent() && !selfCommand.get().isEmpty()) {
-            File macOSDir = new File(selfCommand.get()).getParentFile();
-            if (macOSDir != null && macOSDirName.equals(macOSDir.getName())) {
-                File appDir = macOSDir.getParentFile();
-                if (appDir != null && new File(appDir, launchConfigName).isFile())
-                    return Optional.of(appDir);
-            }
+            // <app dir>[/Contents/MacOS]/ArkPets[.exe]
+            File dir = new File(selfCommand.get()).getParentFile();
+            Optional<File> appDir = findAppDir(dir, maxAppDirDepth - 1);
+            if (appDir.isPresent())
+                return appDir;
         }
-        if (javaHome != null && !javaHome.isEmpty()) {
-            // <app dir>/runtime/Contents/Home
-            File appDir = new File(javaHome).getParentFile();               // <app dir>/runtime/Contents
-            appDir = appDir == null ? null : appDir.getParentFile();        // <app dir>/runtime
-            appDir = appDir == null ? null : appDir.getParentFile();        // <app dir>
-            if (appDir != null && new File(appDir, launchConfigName).isFile())
-                return Optional.of(appDir);
+        if (javaHome != null && !javaHome.isEmpty())
+            return findAppDir(new File(javaHome), maxAppDirDepth);
+        return Optional.empty();
+    }
+
+    /** Searches the given dir and its parents for the one containing {@code launch.toml}.
+     * @param dir The dir to start from, may be {@code null}.
+     * @param maxDepth The max number of parent levels to search.
+     * @return The app dir, or an empty {@link Optional} if it is not found within the given depth.
+     */
+    private static Optional<File> findAppDir(File dir, int maxDepth) {
+        File current = dir;
+        for (int depth = 0; current != null && depth <= maxDepth; depth++) {
+            if (new File(current, launchConfigName).isFile())
+                return Optional.of(current);
+            current = current.getParentFile();
         }
         return Optional.empty();
     }
 
     /** Resolves the bootstrapper executable inside the given app dir.
-     * @param appDir The app dir of the bundle.
-     * @param selfCommand The executable of the current process, if available.
+     * @param appDir The app dir.
      * @return The bootstrapper executable, which may not exist.
      */
-    static File resolveBootstrapper(File appDir, Optional<String> selfCommand) {
-        if (selfCommand != null && selfCommand.isPresent() && !selfCommand.get().isEmpty()) {
-            File self = new File(selfCommand.get());
-            File parent = self.getParentFile();
-            if (parent != null && macOSDirName.equals(parent.getName()) && parent.getParentFile() != null
-                    && parent.getParentFile().getAbsolutePath().equals(appDir.getAbsolutePath()))
-                return self;
-        }
-        return new File(new File(appDir, macOSDirName), bootstrapperName);
+    static File resolveBootstrapper(File appDir) {
+        if (Const.isWindows)
+            return new File(appDir, windowsBootstrapperName);
+        return new File(new File(appDir, macOSDirName), macBootstrapperName);
     }
 
     /** Checks whether the given bootstrapper is ready to start an instance of the expected version.
-     * @param appDir The app dir of the bundle.
+     * @param appDir The app dir.
      * @param bootstrapper The bootstrapper executable.
      * @param expectedVersion The version of the running app.
      * @return {@code true} if the bootstrapper is usable.
@@ -154,7 +163,7 @@ public final class BootstrapperResolver {
     }
 
     /** Reads the ArkPets version declared by the given launch config.
-     * @param launchConfig The {@code launch.toml} file of the bundle.
+     * @param launchConfig The {@code launch.toml} file of the app dir.
      * @return The declared version, or an empty {@link Optional} if it cannot be read.
      */
     static Optional<String> readLaunchVersion(File launchConfig) {

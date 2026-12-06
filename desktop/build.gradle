@@ -84,7 +84,8 @@ ext {
     jlinkLocalesList = "en-US,zh-CN"
     jpackageDir = layout.buildDirectory.dir("jpackage").get().toString()
     dmgStageDir = layout.buildDirectory.dir("dmg").get().toString()
-    // The prebuilt Rust bootstrapper (apbs2) injected into the DMG app bundle.
+    exeStageDir = layout.buildDirectory.dir("exe").get().toString()
+    // The prebuilt Rust bootstrapper (apbs2) injected into the DMG app bundle and the installer.
     apbs2Bin = (project.findProperty("apbs2Bin") ?: System.getenv("APBS2_BIN") ?: "").trim()
     issFileRel = "docs/scripts/ExePacking.iss"
     macPackage = "docs/scripts/macPackage.sh"
@@ -206,16 +207,28 @@ tasks.register("distZip", Zip) {
     destinationDirectory = file(distDir)
 }
 
+// Stages a copy of the jpackage app-image for the installer, so that distZip keeps the jpackage launcher.
+tasks.register("stageExe", Copy) {
+    dependsOn = ["jpackage"]
+    group = "dist"
+
+    doFirst() { delete exeStageDir }
+
+    from jpackageDir
+    into exeStageDir
+}
+
 // Generates a distributable EXE file for the app, using Inno Setup.
 // Note that you must install Inno Setup in your environment and add it to PATH before running this task.
 tasks.register("distExe", Exec) {
-    dependsOn = ["jpackage"]
+    dependsOn = ["injectBootstrapper"]
     group = "dist"
 
     workingDir rootDir
     def commands = [
             "iscc",
             "/Q",
+            "/DJpackageSourceDir=${exeStageDir}",
             issFileRel
     ]
     commandLine = commands
@@ -232,82 +245,146 @@ tasks.register("stageDmg", Copy) {
     into dmgStageDir
 }
 
-// Replaces the jpackage launcher of the staged app bundle with the Rust bootstrapper (apbs2).
+// Replaces the jpackage launcher of the staged app with the Rust bootstrapper (apbs2), i.e. the
+// app bundle staged for the DMG on macOS, and the app-image staged for the installer on Windows.
 // Note that you must pass -Papbs2Bin=/abs/path/to/apbs2 (or set APBS2_BIN) before running this task.
-// The binary must be a release build, since debug builds hardcode /Applications/ArkPets.app as the app dir.
+// The binary must be a release build, since debug builds use a fixed local app dir instead of the executable's.
 tasks.register("injectBootstrapper") {
-    dependsOn = ["stageDmg"]
+    dependsOn = [osName.contains('windows') ? "stageExe" : "stageDmg"]
     group = "dist"
 
     doLast() {
-        if (!osName.contains('mac'))
-            throw new GradleException("The task injectBootstrapper only supports macOS.")
-        if (!apbs2Bin)
-            throw new GradleException("Bootstrapper binary not specified. Pass -Papbs2Bin=/abs/path/to/apbs2 " +
-                    "(or set APBS2_BIN). Build it with 'cargo build --release' in ~/Ark-Pets-Integration/bootstrapper; " +
-                    "a debug build hardcodes /Applications/ArkPets.app and must not be used.")
-        File bin = file(apbs2Bin)
-        if (!bin.isFile())
-            throw new GradleException("Bootstrapper binary not found: ${bin.absolutePath}. Pass -Papbs2Bin=/abs/path/to/apbs2 " +
-                    "(or set APBS2_BIN). Build it with 'cargo build --release' in ~/Ark-Pets-Integration/bootstrapper; " +
-                    "a debug build hardcodes /Applications/ArkPets.app and must not be used.")
-        // Guards against an architecture mismatch between the bootstrapper and the bundled runtime.
-        try {
-            Process lipo = ["lipo", "-archs", bin.absolutePath].execute()
-            String archs = lipo.text.trim()
-            lipo.waitFor()
-            String hostArch = System.getProperty("os.arch").startsWith("aarch64") ? "arm64" : System.getProperty("os.arch")
-            if (lipo.exitValue() == 0 && archs && !archs.split("\\s+").contains(hostArch))
-                throw new GradleException("Bootstrapper architecture mismatch: got ${archs}, host is ${hostArch}.")
-        } catch (IOException ignored) {
-            logger.info("lipo is unavailable, skipping the bootstrapper architecture check.")
+        boolean isWindows = osName.contains('windows')
+        if (!isWindows && !osName.contains('mac'))
+            throw new GradleException("The task injectBootstrapper only supports macOS and Windows.")
+        File bin = file(resolveBootstrapperBin())
+        if (isWindows)
+            checkBootstrapperPeArch(bin)
+        else
+            checkBootstrapperMachOArch(bin)
+
+        // The dir that holds launch.toml, i.e. the app dir resolved by the bootstrapper.
+        File appDir
+        if (isWindows) {
+            appDir = file("${exeStageDir}/${appName}")
+            // The bootstrapper keeps the name of the jpackage launcher, so the shortcuts of the
+            // installer keep working.
+            delete new File(appDir, "${appName}.exe")
+            copy {
+                from bin
+                into appDir
+                rename { "${project.appName}.exe" }
+            }
+            delete new File(appDir, "app/${appName}.cfg")   // jpackage launcher config, no longer read
+            delete new File(appDir, "app/.jpackage.xml")
+        } else {
+            File contents = file("${dmgStageDir}/ArkPets.app/Contents")
+            File macOSDir = new File(contents, "MacOS")
+            File launcher = new File(macOSDir, "ArkPets")
+
+            delete launcher                               // the jpackage stub
+            copy {
+                from bin
+                into macOSDir
+                rename { "ArkPets" }
+            }
+            launcher.setExecutable(true, false)
+
+            delete new File(contents, "_CodeSignature")   // stale seal of the replaced executable
+            delete new File(contents, "app/ArkPets.cfg")  // jpackage launcher config, no longer read
+            new File(contents, "plugins").mkdirs()        // avoids a runtime write into the bundle
+            appDir = contents
         }
 
-        File contents = file("${dmgStageDir}/ArkPets.app/Contents")
-        File macOSDir = new File(contents, "MacOS")
-        File launcher = new File(macOSDir, "ArkPets")
-
-        delete launcher                                   // the jpackage stub
-        copy {
-            from bin
-            into macOSDir
-            rename { "ArkPets" }
-        }
-        launcher.setExecutable(true, false)
-
-        delete new File(contents, "_CodeSignature")       // stale seal of the replaced executable
-        delete new File(contents, "app/ArkPets.cfg")      // jpackage launcher config, no longer read
-        new File(contents, "plugins").mkdirs()            // avoids a runtime write into the bundle
-
-        // Renders launch.toml, which replaces the java-options of ArkPets.cfg on macOS.
-        def tomlString = { String s -> '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"' }
-        def jvmArgs = [
-                "  ${tomlString("-Dfile.encoding=UTF-8")}",
-                "  ${tomlString("-Dsentry.environment=production")}",
-                "  ${tomlString("-Djpackage.app-version=${project.version}".toString())}           # 与旧 cfg 保持一致（当前代码未读取，仅为兼容）",
-        ]
-        if (sentryDsn)
-            jvmArgs << "  ${tomlString("-Dsentry.dsn=${sentryDsn}".toString())}                # 仅当 Gradle 属性 SENTRY_DSN 非空时注入"
-        def launchToml = [
-                "# Generated by the Gradle task \"injectBootstrapper\". Do not edit by hand.",
-                "",
-                "[arkpets]",
-                "ver = ${tomlString(project.version.toString())}                              # 必须与 app/desktop-<ver>.jar 一致",
-                "args = []                                    # 进程命令行参数由 apbs2 追加",
-                "main = ${tomlString(mainClassName)}",
-                "",
-                "[runtime]",
-                "jvm_args = [\n" + jvmArgs.join(",\n") + "\n]",
-                "use_user_data = true                         # 工作目录变为 ~/Library/Application Support/ArkPets",
-                "use_local_jvm = false                        # 使用 bundle 内 runtime/Contents/Home 的 JVM",
-                "",
-                "[launcher]",
-                "console = false                              # 仅 Windows 有效",
-                "log_level = 3                                # Info；Finder 启动时 stdout 不可见",
-                ""
-        ].join("\n")
-        new File(contents, "launch.toml").setText(launchToml, "UTF-8")
+        // The working dir stays the install dir on Windows, since the auto-startup shortcut and
+        // the auto update locate the launcher and the uninstaller by relative paths from there.
+        new File(appDir, "launch.toml").setText(renderLaunchToml(!isWindows, sentryDsn), "UTF-8")
     }
+}
+
+// Resolves the path of the bootstrapper binary given by -Papbs2Bin (or APBS2_BIN), which must exist.
+def resolveBootstrapperBin() {
+    if (!apbs2Bin)
+        throw new GradleException("Bootstrapper binary not specified. Pass -Papbs2Bin=/abs/path/to/apbs2 " +
+                "(or set APBS2_BIN). Build it with 'cargo build --release' in ~/Ark-Pets-Integration/bootstrapper; " +
+                "a debug build must not be used.")
+    File bin = file(apbs2Bin)
+    if (!bin.isFile())
+        throw new GradleException("Bootstrapper binary not found: ${bin.absolutePath}. Pass -Papbs2Bin=/abs/path/to/apbs2 " +
+                "(or set APBS2_BIN). Build it with 'cargo build --release' in ~/Ark-Pets-Integration/bootstrapper; " +
+                "a debug build must not be used.")
+    return bin
+}
+
+// Guards against an architecture mismatch between the bootstrapper and the bundled runtime, reading the
+// machine type of the PE header of the given Windows executable.
+def checkBootstrapperPeArch(File bin) {
+    String hostArch = System.getProperty("os.arch")
+    Map<String, Integer> machineTypes = ["amd64": 0x8664, "aarch64": 0xAA64, "x86": 0x14C]
+    if (!machineTypes.containsKey(hostArch)) {
+        logger.info("Unknown host architecture ${hostArch}, skipping the bootstrapper architecture check.")
+        return
+    }
+    byte[] data = bin.bytes
+    if (data.length < 0x40)
+        throw new GradleException("Bootstrapper binary is not a valid PE file: ${bin.absolutePath}")
+    int peOffset = Byte.toUnsignedInt(data[0x3C]) | (Byte.toUnsignedInt(data[0x3D]) << 8) |
+            (Byte.toUnsignedInt(data[0x3E]) << 16) | (Byte.toUnsignedInt(data[0x3F]) << 24)
+    // "PE" signature, i.e. 0x50 0x45
+    if (peOffset + 6 > data.length || Byte.toUnsignedInt(data[peOffset]) != 0x50 ||
+            Byte.toUnsignedInt(data[peOffset + 1]) != 0x45)
+        throw new GradleException("Bootstrapper binary is not a valid PE file: ${bin.absolutePath}")
+    int machine = Byte.toUnsignedInt(data[peOffset + 4]) | (Byte.toUnsignedInt(data[peOffset + 5]) << 8)
+    if (machine != machineTypes[hostArch])
+        throw new GradleException("Bootstrapper architecture mismatch: got machine type ${Integer.toHexString(machine)}, host is ${hostArch}.")
+}
+
+// Guards against an architecture mismatch between the bootstrapper and the bundled runtime, using lipo.
+def checkBootstrapperMachOArch(File bin) {
+    try {
+        Process lipo = ["lipo", "-archs", bin.absolutePath].execute()
+        String archs = lipo.text.trim()
+        lipo.waitFor()
+        String hostArch = System.getProperty("os.arch").startsWith("aarch64") ? "arm64" : System.getProperty("os.arch")
+        if (lipo.exitValue() == 0 && archs && !archs.split("\\s+").contains(hostArch))
+            throw new GradleException("Bootstrapper architecture mismatch: got ${archs}, host is ${hostArch}.")
+    } catch (IOException ignored) {
+        logger.info("lipo is unavailable, skipping the bootstrapper architecture check.")
+    }
+}
+
+// Renders launch.toml, which replaces the java-options of the jpackage cfg.
+// `useUserData` makes the working dir the user data dir instead of the app dir,
+// `sentryDsn` is the DSN injected into the JVM options, which may be empty.
+def renderLaunchToml(boolean useUserData, String sentryDsn) {
+    def tomlString = { String s -> '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"' }
+    def jvmArgs = [
+            "  ${tomlString("-Dfile.encoding=UTF-8")}",
+            "  ${tomlString("-Dsentry.environment=production")}",
+            "  ${tomlString("-Djpackage.app-version=${project.version}".toString())}           # 与旧 cfg 保持一致（当前代码未读取，仅为兼容）",
+    ]
+    if (sentryDsn)
+        jvmArgs << "  ${tomlString("-Dsentry.dsn=${sentryDsn}".toString())}                # 仅当 Gradle 属性 SENTRY_DSN 非空时注入"
+    def useUserDataLine = useUserData ? "use_user_data = true                         # 工作目录变为 ~/Library/Application Support/ArkPets"
+            : "use_user_data = false                        # 工作目录保持为安装目录"
+    return [
+            "# Generated by the Gradle task \"injectBootstrapper\". Do not edit by hand.",
+            "",
+            "[arkpets]",
+            "ver = ${tomlString(project.version.toString())}                              # 必须与 app/desktop-<ver>.jar 一致",
+            "args = []                                    # 进程命令行参数由 apbs2 追加",
+            "main = ${tomlString(mainClassName)}",
+            "",
+            "[runtime]",
+            "jvm_args = [\n" + jvmArgs.join(",\n") + "\n]",
+            useUserDataLine,
+            "use_local_jvm = false                        # 使用随附的 runtime 目录中的 JVM",
+            "",
+            "[launcher]",
+            "console = false                              # 仅 Windows 有效",
+            "log_level = 3                                # Info；从桌面环境启动时 stdout 不可见",
+            ""
+    ].join("\n")
 }
 
 // Generates a distributable DMG file for the app, using create-dmg.
@@ -338,6 +415,7 @@ tasks.register("distAll") {
             delete jlinkDir
             delete jpackageDir
             delete dmgStageDir
+            delete exeStageDir
         } catch (Exception ignored) {
             logger.lifecycle("Unable to delete temp files.")
         }

@@ -1,6 +1,13 @@
 name: Build
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      # The apbs2 release tag of litwak913/Ark-Pets-Integration, published by its
+      # "Bootstrapper" workflow. Bump this default to pick up a newer bootstrapper.
+      bootstrapper-tag:
+        description: 'The apbs2 release tag of litwak913/Ark-Pets-Integration'
+        default: 'bootstrapper-v0.1.0'
 
 jobs:
   build:
@@ -57,10 +64,35 @@ jobs:
           sudo chown root:root appimagetool linuxdeploy
           sudo mv appimagetool linuxdeploy /usr/bin/
 
+      # The Windows installer and the macOS DMG ship the Rust bootstrapper (apbs2), which is
+      # published as release assets of litwak913/Ark-Pets-Integration (built by its "Bootstrapper"
+      # workflow). Download the binary matching the runner OS and architecture; the Gradle
+      # injectBootstrapper task also validates the executable architecture as a safety net.
+      - name: Download bootstrapper
+        if: ${{ ! startsWith(matrix.target.os,'ubuntu') }}
+        env:
+          BOOTSTRAPPER_TAG: ${{ inputs.bootstrapper-tag }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          case "$RUNNER_ARCH" in
+            X64) arch=x86_64 ;;
+            ARM64) arch=aarch64 ;;
+            *) echo "Unsupported runner architecture: $RUNNER_ARCH"; exit 1 ;;
+          esac
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            pattern="apbs2-*-${arch}-apple-darwin"
+          else
+            pattern="apbs2-*-${arch}-pc-windows-msvc.exe"
+          fi
+          gh release download "$BOOTSTRAPPER_TAG" -R litwak913/Ark-Pets-Integration \
+            -O apbs2.bin -p "$pattern"
+
       - name: Execute Gradle Tasks
         run: gradle clean distAll
         env:
           ORG_GRADLE_PROJECT_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          ORG_GRADLE_PROJECT_apbs2Bin: ${{ github.workspace }}/apbs2.bin
 
       - name: Upload ${{ matrix.target.dist-ext }}
         uses: actions/upload-artifact@v6

@@ -88,7 +88,7 @@ Additional design considerations:
 
 - **Gradle Pipeline**: Gradle property `SENTRY_DSN` is the only source, defined in `desktop/build.gradle`. When the property is missing or blank, no DSN is injected:
   - `run` and `debug` tasks inject `-Dsentry.dsn=...` via `jvmArgs`;
-  - `dist` tasks embed DSN values into distributions via jpackage `--java-options`; on macOS the DMG branch writes them into the `[runtime] jvm_args` of `Contents/launch.toml` via `injectBootstrapper`.
+  - `dist` tasks embed DSN values into distributions via jpackage `--java-options`; on macOS (DMG) and Windows (installer), `injectBootstrapper` writes them into the `[runtime] jvm_args` of `launch.toml` instead.
 
 - **CI Builds**: Injected by `.github/workflows/build.yml` via `ORG_GRADLE_PROJECT_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}`. When the secret is missing, no DSN is injected either.
 
