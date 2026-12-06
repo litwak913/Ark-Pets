@@ -89,7 +89,7 @@ ArkPets 由两个独立 JVM 进程构成：**Desktop**（JavaFX 启动器）与 
 
 - **Gradle 任务**：Gradle 项目属性 `SENTRY_DSN` 是唯一来源，定义于 `desktop/build.gradle`。属性缺失或为空时不注入任何 DSN。
   - `run` / `debug` 系列任务会通过 `jvmArgs` 注入 `-Dsentry.dsn=...`；
-  - `dist` 系列任务会通过 jpackage `--java-options` 将 DSN 固化进发行版启动配置。
+  - `dist` 系列任务会通过 jpackage `--java-options` 将 DSN 固化进发行版启动配置；macOS 的 DMG 分支改由 `injectBootstrapper` 写入 `Contents/launch.toml` 的 `[runtime] jvm_args`。
 
 - **CI 构建**：由 `.github/workflows/build.yml` 通过 `ORG_GRADLE_PROJECT_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}` 提供密钥。密钥缺失时同样不会注入 DSN。
 

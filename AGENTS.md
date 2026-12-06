@@ -104,11 +104,17 @@ gradlew desktop:debug
 gradlew desktop:classes
 # Distribution artifacts: jar, zip, plus the installer matching the current OS
 # - exe on Windows (requires Inno Setup on PATH)
-# - dmg on macOS (requires create-dmg)
+# - dmg on macOS (requires create-dmg, plus -Papbs2Bin pointing to the apbs2 release binary)
 # - AppImage on Linux (requires linuxdeploy + appimagetool)
 # Output goes into desktop/build/dist/
 gradlew desktop:distAll
 ```
+
+The macOS DMG replaces the jpackage launcher with the Rust bootstrapper (`apbs2`) from Ark-Pets-Integration:
+pass `-Papbs2Bin=/abs/path/to/apbs2` (or set `APBS2_BIN`) to `desktop:distDmg` / `desktop:distAll`.
+The binary must be a release build (`cargo build --release` in `~/Ark-Pets-Integration/bootstrapper`);
+a debug build hardcodes `/Applications/ArkPets.app` as its app dir.
+The injection happens on a staged copy in `desktop/build/dmg`, so the `distZip` artifact keeps the jpackage launcher.
 
 The build CI is available at `.github/workflows/build.yml`:
 a matrix of Windows, macOS, and Ubuntu runners each builds the platform artifacts

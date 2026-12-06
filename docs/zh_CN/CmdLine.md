@@ -36,7 +36,7 @@ ArkPets --direct-start --debug
 如果您使用的程序文件是 `.jar` 版本 ，命令行应该以形如 `java -jar ArkPets.jar` 或者 `ArkPets.jar` 开头。注意写完整文件名。
 
 ### JVM 选项
-以下选项不是 ArkPets 的应用参数，需要通过 JVM 选项传入。对于安装包版本，可以在 `app/ArkPets.cfg` 中新增一行 `java-options=...` 来设置。
+以下选项不是 ArkPets 的应用参数，需要通过 JVM 选项传入。对于安装包版本，可以在 `app/ArkPets.cfg` 中新增一行 `java-options=...` 来设置；macOS 的 DMG 版本改为编辑 `ArkPets.app/Contents/launch.toml`，在 `[runtime]` 的 `jvm_args` 数组中新增一项。
 
 | 选项                             | 描述                                                  |
 |:-------------------------------|:----------------------------------------------------|

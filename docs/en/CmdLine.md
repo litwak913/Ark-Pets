@@ -34,7 +34,7 @@ ArkPets --direct-start --debug
 If using the `.jar` distribution, prefix command executions with `java -jar ArkPets.jar` or target `ArkPets.jar` directly. Ensure full filenames and paths are explicitly declared.
 
 ### JVM Options
-The following options are not application arguments. They must be passed as JVM options. For installer builds, add a new `java-options=...` line in `app/ArkPets.cfg`.
+The following options are not application arguments. They must be passed as JVM options. For installer builds, add a new `java-options=...` line in `app/ArkPets.cfg`. On macOS DMG builds, edit `ArkPets.app/Contents/launch.toml` instead and add an entry to the `jvm_args` array under `[runtime]`.
 
 | Option                         | Description                                                                                                                                                                   |
 |:-------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

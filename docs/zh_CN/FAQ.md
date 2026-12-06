@@ -93,6 +93,8 @@ ArkPets附加说明文档
 > 2. 用记事本打开`ArkPets.cfg`文件。
 > 3. 在文件的最后一行下添加 `java-options=-Darkpets.useSystemFont=true`。
 > 4. 保存文件，然后重启桌宠。
+> 
+> macOS（DMG 版本）：用文本编辑器打开 `ArkPets.app/Contents/launch.toml`，在 `[runtime]` 的 `jvm_args` 数组中新增一项 `"-Darkpets.useSystemFont=true"`，保存后重启桌宠。
 
 ### 7.
 如何获取程序日志文件？
@@ -110,4 +112,6 @@ ArkPets附加说明文档
 > 2. 用记事本打开 `ArkPets.cfg`。
 > 3. 在最后一行添加 `java-options=-Darkpets.trustAllSsl=true`。
 > 4. 保存并重启程序。
+> 
+> macOS（DMG 版本）：用文本编辑器打开 `ArkPets.app/Contents/launch.toml`，在 `[runtime]` 的 `jvm_args` 数组中新增一项 `"-Darkpets.trustAllSsl=true"`，保存后重启程序。
 > **警告：** 这会关闭全部 HTTPS 证书校验，可能遭受中间人攻击。问题解决后请立即删除该行。
