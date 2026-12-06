@@ -88,6 +88,15 @@ with `--direct-start` it boots the libGDX pet app (`ArkPets`) directly.
 The JavaFX launcher starts pets either embedded
 or as separate processes via the socket-based IPC in `core/.../concurrent`
 (spawned with `ProcessPool.submit(BootstrapLauncher.class, ...)`).
+On macOS, `ProcessPool` prefers the native bootstrapper injected into the app bundle
+(`Contents/MacOS/ArkPets`, configured by `Contents/launch.toml`) over `java.home/bin/java`,
+so the pet runs in a single native process; `BootstrapperResolver` validates the bundle
+(`launch.toml`, `app/desktop-<ver>.jar`, executable bit, version match) and falls back to
+the java command with a debug log whenever the bootstrapper cannot be resolved
+(e.g. `gradlew desktop:run`, the jar distribution, or extra JVM options).
+The spawned bootstrapper gets `ARKPETS_BOOTSTRAPPER_CHILD=1`, which tells it to report
+startup failures to stderr instead of showing a native error dialog; note that the
+`arkpets.args` of `launch.toml` are appended to every instance as well.
 Notable CLI flags: `--config`, `--ui-style`, `--glfw-lib`, `--load-lib`, plus log-level flags.
 CLI options are documented in `docs/zh_CN/CmdLine.md` (English version at `docs/en/CmdLine.md`).
 Platform quirks: macOS boots with an async GLFW library and a Swing/AWT bootstrap (no `XstartOnFirstThread`); Linux disables libdecor.

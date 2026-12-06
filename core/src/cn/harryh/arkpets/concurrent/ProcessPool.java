@@ -6,12 +6,14 @@ package cn.harryh.arkpets.concurrent;
 import cn.harryh.arkpets.telemetry.wal.WalExceptionCodec;
 import cn.harryh.arkpets.telemetry.wal.WalReader;
 import cn.harryh.arkpets.telemetry.wal.WalRecord;
+import cn.harryh.arkpets.utils.Logger;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.*;
 
 
@@ -55,6 +57,10 @@ public final class ProcessPool implements Executor {
     }
 
     public Future<ProcessResult> submit(List<String> command) {
+        return submit(command, Map.of());
+    }
+
+    private Future<ProcessResult> submit(List<String> command, Map<String, String> extraEnv) {
         FutureTask<ProcessResult> task = new FutureTask<>(() -> {
             // Process execution
             ProcessBuilder builder = new ProcessBuilder(command);
@@ -62,6 +68,7 @@ public final class ProcessPool implements Executor {
             Map<String, String> env = builder.environment();
             env.remove("GDK_BACKEND");
             env.put("LIBDECOR_FORCE_CSD", "1");
+            env.putAll(extraEnv);
             Process process = builder.inheritIO().start();
             int exitValue = process.waitFor();
             return new ProcessResult(exitValue, process.pid());
@@ -71,6 +78,12 @@ public final class ProcessPool implements Executor {
     }
 
     public Future<ProcessResult> submit(Class<?> clazz, List<String> jvmArgs, List<String> args) {
+        // The native bootstrapper is preferred, since it creates the JVM in-process
+        Optional<List<String>> bootstrapperCommand = BootstrapperResolver.resolveCommand(clazz, jvmArgs, args);
+        if (bootstrapperCommand.isPresent()) {
+            Logger.info("Launcher", "Starting the instance via the bootstrapper: " + bootstrapperCommand.get().get(0));
+            return submit(bootstrapperCommand.get(), Map.of(BootstrapperResolver.childEnvName, "1"));
+        }
         // Attributes preparation
         String javaHome = System.getProperty("java.home");
         String javaBin = javaHome + File.separator + "bin" + File.separator + "java";
