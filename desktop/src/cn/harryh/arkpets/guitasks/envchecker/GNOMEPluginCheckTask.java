@@ -58,8 +58,15 @@ public class GNOMEPluginCheckTask extends EnvCheckTask {
         }
         File tempZip = new File(Const.PathConfig.tempDirPath, "gnome-plugin.zip");
         try (InputStream pluginZip = getClass().getResourceAsStream("/utils/gnome-plugin.zip")) {
-            IOUtils.FileUtil.writeByte(tempZip, pluginZip.readAllBytes(), false);
-            IOUtils.ZipUtil.unzip(tempZip.getPath(), pluginPath + "/", true);
+            if (pluginZip != null) {
+                IOUtils.FileUtil.writeByte(tempZip, pluginZip.readAllBytes(), false);
+                IOUtils.ZipUtil.unzip(tempZip.getPath(), pluginPath + "/", true);
+            } else {
+                Logger.error("EnvCheck", "Failed to copy GNOME plugin");
+                reason = "集成插件安装失败";
+                detail = "无法解压文件到插件目录，请尝试手动安装插件。";
+                return false;
+            }
         } catch (IOException e) {
             Logger.error("EnvCheck", "Failed to install GNOME plugin", e);
             reason = "集成插件安装失败";
