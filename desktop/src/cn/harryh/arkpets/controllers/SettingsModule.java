@@ -11,6 +11,7 @@ import cn.harryh.arkpets.guitasks.AppInstallTask;
 import cn.harryh.arkpets.guitasks.CheckEnvironmentTask;
 import cn.harryh.arkpets.guitasks.GuiTask;
 import cn.harryh.arkpets.guitasks.envchecker.EnvCheckTask;
+import cn.harryh.arkpets.guitasks.envchecker.SilentEnvCheckTask;
 import cn.harryh.arkpets.guitasks.requests.CheckAppUpdateTask;
 import cn.harryh.arkpets.guitasks.requests.DownloadAppTask;
 import cn.harryh.arkpets.guitasks.requests.McCheckAppUpdateTask;
@@ -145,6 +146,7 @@ public final class SettingsModule implements Controller<ArkHomeFX> {
     private NoticeBar appVersionNotice;
     private NoticeBar diskFreeSpaceNotice;
     private NoticeBar insecureTlsNotice;
+    private NoticeBar envCheckNotice;
     private WarningHandbookEntrance displayScaleHelpEntrance;
     private DangerHandbookEntrance displayFpsHelpEntrance;
 
@@ -488,14 +490,27 @@ public final class SettingsModule implements Controller<ArkHomeFX> {
             }
         };
 
-        runEnvCheck.setOnMouseClicked(e -> new CheckEnvironmentTask(app.body, EnvCheckTask.getAvailableTasks(),() -> {
-            GuiPrefabs.Dialogs.createCommonDialog(app.body,
-                    GuiPrefabs.Icons.getIcon(GuiPrefabs.Icons.SVG_SUCCESS_ALT, GuiPrefabs.COLOR_SUCCESS),
-                    "环境检查提示",
-                    "环境检查通过。",
-                    "当前系统环境可以顺利运行 ArkPets。",
-                    null).show();
-        }).start());
+        runEnvCheck.setOnMouseClicked(e -> {
+            // Re-run the silent environment check in the background.
+            if (SilentEnvCheckTask.isRunning()) {
+                app.toast.showText("正在检查运行环境，请稍候", durationLong);
+                return;
+            }
+            app.toast.showText("正在检查运行环境", durationLong);
+            new SilentEnvCheckTask(failures -> {
+                app.applyEnvCheckResult(failures);
+                if (failures.isEmpty()) {
+                    GuiPrefabs.Dialogs.createCommonDialog(app.body,
+                            GuiPrefabs.Icons.getIcon(GuiPrefabs.Icons.SVG_SUCCESS_ALT, GuiPrefabs.COLOR_SUCCESS),
+                            "环境检查提示",
+                            "环境检查通过。",
+                            "当前系统环境可以顺利运行 ArkPets。",
+                            null).show();
+                } else {
+                    popEnvCheckDetailDialog();
+                }
+            }).start();
+        });
     }
 
     private static ArrayList<NamedItem<String>> getWindowSystemItems() {
@@ -699,6 +714,83 @@ public final class SettingsModule implements Controller<ArkHomeFX> {
                 return "TLS 证书校验已禁用，存在中间人攻击风险。\n下载内容不可信且不安全，请谨慎操作。";
             }
         };
+        envCheckNotice = new NoticeBar(noticeBox) {
+            @Override
+            protected boolean isToActivate() {
+                return app.envCheckFailures != null && !app.envCheckFailures.isEmpty();
+            }
+
+            @Override
+            protected javafx.scene.paint.Color getColor() {
+                return GuiPrefabs.COLOR_WARNING;
+            }
+
+            @Override
+            protected String getIconSVGPath() {
+                return GuiPrefabs.Icons.SVG_WARNING_ALT;
+            }
+
+            @Override
+            protected String getText() {
+                return "检测到 " + app.envCheckFailures.size() + " 项运行环境异常，点击此处查看详情。";
+            }
+
+            @Override
+            protected void onClick(MouseEvent event) {
+                popEnvCheckDetailDialog();
+            }
+        };
+    }
+
+    /** Refreshes the environment check notice bar according to the latest
+     * result of the silent environment check.
+     * @since ArkPets 3.15
+     */
+    public void refreshEnvCheckNotice() {
+        if (envCheckNotice != null)
+            envCheckNotice.refresh();
+    }
+
+    /** Pops up a dialog that lists every item of the latest environment
+     * check failures, with fix entrances attached for the fixable ones.
+     * @since ArkPets 3.15
+     */
+    private void popEnvCheckDetailDialog() {
+        List<EnvCheckTask> failures = app.envCheckFailures;
+        if (failures == null || failures.isEmpty())
+            return;
+        // Compose the dialog body.
+        StringBuilder content = new StringBuilder();
+        StringBuilder detail = new StringBuilder();
+        for (EnvCheckTask task : failures) {
+            if (!content.isEmpty())
+                content.append('\n');
+            content.append(task.getFailureReason());
+            if (!detail.isEmpty())
+                detail.append("\n\n");
+            detail.append("【").append(task.getFailureReason()).append("】\n").append(task.getFailureDetail());
+        }
+        JFXDialog dialog = GuiPrefabs.Dialogs.createCommonDialog(app.body,
+                GuiPrefabs.Icons.getIcon(GuiPrefabs.Icons.SVG_WARNING_ALT, GuiPrefabs.COLOR_WARNING),
+                "环境检查警告",
+                "检测到 " + failures.size() + " 项运行环境异常",
+                content.toString(),
+                detail.toString());
+        // Attach the fix entrances for the fixable items.
+        for (EnvCheckTask task : failures) {
+            if (!task.canFix())
+                continue;
+            Button fixButton = new GuiPrefabs.ButtonBuilder()
+                    .setText("尝试修复")
+                    .setOnAction(ev -> {
+                        GuiPrefabs.Dialogs.disposeDialog(dialog);
+                        // Re-run the interactive check-and-fix flow for this single item.
+                        new CheckEnvironmentTask(app.body, new ArrayList<>(List.of(task))).start();
+                    })
+                    .build();
+            GuiPrefabs.Dialogs.attachAction(dialog, fixButton, 0);
+        }
+        dialog.show();
     }
 
     private void initHandbookEntrance() {
@@ -766,6 +858,7 @@ public final class SettingsModule implements Controller<ArkHomeFX> {
                     appVersionNotice.refresh();
                     diskFreeSpaceNotice.refresh();
                     insecureTlsNotice.refresh();
+                    envCheckNotice.refresh();
                     displayScaleHelpEntrance.refresh();
                     displayFpsHelpEntrance.refresh();
                 });

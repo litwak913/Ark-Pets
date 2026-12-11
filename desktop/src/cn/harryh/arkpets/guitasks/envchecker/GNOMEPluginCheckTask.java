@@ -88,10 +88,19 @@ public class GNOMEPluginCheckTask extends EnvCheckTask {
         if (!available) return false;
         try {
             Map<String, Variant<?>> ext = pi.GetExtensionInfo(Const.gnomePluginName);
-            if (ext.isEmpty()) return false;
+            if (ext.isEmpty()) {
+                reason = "安装 GNOME 集成插件";
+                detail = "当前系统未找到 GNOME 集成插件。\n您可以让 ArkPets 自动安装该插件，也可以前往 https://github.com/litwak913/Ark-Pets-Integration 查看源代码并根据说明手动安装。";
+                return false;
+            }
             double ver = (double) ext.get("version").getValue();
             conn.close();
-            return ver == Const.gnomePluginVersion;
+            if (ver != Const.gnomePluginVersion) {
+                reason = "GNOME 集成插件版本不匹配";
+                detail = "当前已安装的 GNOME 集成插件版本与 ArkPets 不匹配。\n您可以让 ArkPets 重新安装该插件，也可以前往 https://github.com/litwak913/Ark-Pets-Integration 根据说明手动更新。";
+                return false;
+            }
+            return true;
         } catch (Exception e) {
             Logger.error("EnvCheck", "Failed to get GNOME plugin info", e);
             available = false;

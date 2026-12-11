@@ -7,10 +7,9 @@ import cn.harryh.arkpets.ArkConfig;
 import cn.harryh.arkpets.ArkHomeFX;
 import cn.harryh.arkpets.BootstrapLauncher;
 import cn.harryh.arkpets.concurrent.ProcessPool;
-import cn.harryh.arkpets.guitasks.CheckEnvironmentTask;
 import cn.harryh.arkpets.guitasks.DeleteTempFilesTask;
 import cn.harryh.arkpets.guitasks.GuiTask;
-import cn.harryh.arkpets.guitasks.envchecker.EnvCheckTask;
+import cn.harryh.arkpets.guitasks.envchecker.SilentEnvCheckTask;
 import cn.harryh.arkpets.guitasks.requests.CheckAppUpdateTask;
 import cn.harryh.arkpets.network.SourceStrategy;
 import cn.harryh.arkpets.utils.ArgPending;
@@ -19,7 +18,6 @@ import cn.harryh.arkpets.utils.GuiComponents.Handbook;
 import cn.harryh.arkpets.utils.GuiComponents.Toast;
 import cn.harryh.arkpets.utils.GuiPrefabs;
 import cn.harryh.arkpets.utils.Logger;
-import com.jfoenix.controls.*;
 import javafx.application.Platform;
 import javafx.concurrent.ScheduledService;
 import javafx.concurrent.Task;
@@ -90,7 +88,6 @@ public final class RootModule implements Controller<ArkHomeFX> {
     private HBox toast;
 
     private ArkHomeFX app;
-    private boolean envChecked;
 
     @Override
     public void initializeWith(ArkHomeFX app) {
@@ -122,6 +119,10 @@ public final class RootModule implements Controller<ArkHomeFX> {
         initMenuButtons();
         initLaunchButton();
         initLaunchingStatusListener();
+
+        // Run a silent environment check in the background, the result will
+        // be shown as a warning notice in the settings module if any check fails.
+        new SilentEnvCheckTask(app::applyEnvCheckResult).start();
     }
 
     /** Pops up the splash screen in the GUI.
@@ -237,29 +238,8 @@ public final class RootModule implements Controller<ArkHomeFX> {
     }
 
     private void initLaunchButton() {
-        // Build environment check confirm dialog.
-        List<EnvCheckTask> tasks = EnvCheckTask.getAvailableTasks();
-        JFXDialog dialog = GuiPrefabs.Dialogs.createConfirmDialog(body,
-                GuiPrefabs.Icons.getIcon(GuiPrefabs.Icons.SVG_HELP_ALT, GuiPrefabs.COLOR_INFO),
-                "环境检查",
-                "首次运行环境检查",
-                "这似乎是你第一次运行 ArkPets，我们需要对您的系统进行一些基本检查以确保桌宠能够正常运行。\n你也可以跳过检查，但可能会导致使用体验下降。",
-                () -> new CheckEnvironmentTask(app.body,tasks,this::launchArkPets).start());
-        Node cancel = ((JFXDialogLayout)dialog.getContent()).getActions().get(0);
-        ((JFXButton) cancel).setOnAction(e -> {
-            GuiPrefabs.Dialogs.disposeDialog(dialog);
-            launchArkPets();
-        });
         // Set handler for internal start button.
-        launchBtn.setOnAction(e -> {
-            // When request to launch ArkPets:
-            if (!tasks.isEmpty() && isNewcomer && !envChecked) {
-                envChecked = true;
-                dialog.show();
-                return;
-            }
-            launchArkPets();
-        });
+        launchBtn.setOnAction(e -> launchArkPets());
     }
 
     private void initAnnoEntrance() {
