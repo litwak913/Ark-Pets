@@ -3,9 +3,6 @@ package cn.harryh.arkpets.guitasks.envchecker;
 import cn.harryh.arkpets.natives.HIServices;
 import cn.harryh.arkpets.utils.Logger;
 
-import java.awt.*;
-import java.net.URI;
-
 
 public class AccessibilityCheckTask extends EnvCheckTask{
     @Override
@@ -20,25 +17,24 @@ public class AccessibilityCheckTask extends EnvCheckTask{
 
     @Override
     public boolean tryFix() {
+        // Guide the user to the System Preferences pane, the permission
+        // itself can only be granted manually by the user.
+        try {
+            Runtime.getRuntime().exec("open x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+        } catch (Exception e) {
+            Logger.error("EnvCheck", "Failed to open System Preferences Page");
+        }
+        // Always returns false, as the permission cannot be granted programmatically.
         return false;
     }
 
     @Override
     public boolean canFix() {
-        return false;
+        return true;
     }
 
     @Override
     public boolean run() {
-        if (HIServices.INSTANCE.AXIsProcessTrusted() == 0) {
-            try {
-                Runtime.getRuntime().exec("open x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
-            } catch (Exception e) {
-                Logger.error("Launcher", "Failed to open System Preferences Page");
-            }
-            return false;
-        } else {
-            return true;
-        }
+        return HIServices.INSTANCE.AXIsProcessTrusted() != 0;
     }
 }

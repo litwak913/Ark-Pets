@@ -10,6 +10,8 @@ import cn.harryh.arkpets.controllers.ModelsModule;
 import cn.harryh.arkpets.controllers.RootModule;
 import cn.harryh.arkpets.controllers.SettingsModule;
 import cn.harryh.arkpets.controllers.Titlebar;
+import cn.harryh.arkpets.guitasks.envchecker.EnvCheckTask;
+import cn.harryh.arkpets.guitasks.envchecker.SilentEnvCheckTask;
 import cn.harryh.arkpets.natives.MacUIHelper;
 import cn.harryh.arkpets.tray.HostTray;
 import cn.harryh.arkpets.utils.DialogComposer;
@@ -18,7 +20,6 @@ import cn.harryh.arkpets.utils.FXMLHelper.LoadFXMLResult;
 import cn.harryh.arkpets.utils.GuiComponents.Toast;
 import cn.harryh.arkpets.utils.Logger;
 import cn.harryh.arkpets.utils.SentryHelper;
-import com.sun.javafx.application.PlatformImpl;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
@@ -37,6 +38,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -52,6 +54,12 @@ public class ArkHomeFX extends Application {
     public StackPane body;
     public Toast toast;
     public DialogComposer<ArkHomeFX> dialogs;
+    /** The latest result of the silent environment check, where an empty list
+     * means that all checks passed and null means not checked yet.
+     * @see SilentEnvCheckTask
+     * @since ArkPets 3.15
+     */
+    public volatile List<EnvCheckTask> envCheckFailures;
 
     public RootModule rootModule;
     public ModelsModule modelsModule;
@@ -226,5 +234,17 @@ public class ArkHomeFX extends Application {
 
     public Window getWindow() {
         return rootModule.root.getScene().getWindow();
+    }
+
+    /** Applies the latest result of the silent environment check and
+     * refreshes the warning notice in the settings module.
+     * @param failures The failure items, where an empty list means that all
+     *                 checks passed.
+     * @since ArkPets 3.15
+     */
+    public void applyEnvCheckResult(List<EnvCheckTask> failures) {
+        envCheckFailures = failures;
+        if (settingsModule != null)
+            settingsModule.refreshEnvCheckNotice();
     }
 }

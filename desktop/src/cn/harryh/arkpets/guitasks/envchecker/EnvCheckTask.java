@@ -35,9 +35,15 @@ public abstract class EnvCheckTask {
         return name.isEmpty() ? getClass().getSuperclass().getSimpleName() : name;
     }
 
+    /** Gets the environment check tasks applicable to the current platform.
+     * Note that the returned tasks may perform blocking RPC (e.g., DBus) both
+     * in their constructors and in {@code run()}, therefore they should be
+     * instantiated and executed outside the JavaFX Application Thread.
+     * @return A list of the available check tasks, possibly empty.
+     * @since ArkPets 3.15
+     */
     public static List<EnvCheckTask> getAvailableTasks() {
         ArrayList<EnvCheckTask> list = new ArrayList<>();
-        list.add(new SleepEnvCheckTask(1000));
         if (Const.isWindows) {
             // TODO
         }
